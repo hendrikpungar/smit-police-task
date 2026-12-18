@@ -32,7 +32,9 @@ x-airflow-common:
     POSTGRES_USER: ${POSTGRES_USER:-london_police}
     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-london_police}
     POSTGRES_DB: ${POSTGRES_DB:-london_police}
-    _PIP_ADDITIONAL_REQUIREMENTS: ${_PIP_ADDITIONAL_REQUIREMENTS:-dbt-postgres==1.10.0}
+    # dbt ja src/ skriptide paketid (psycopg2 on Airflow image'is juba olemas).
+    # dbt-core on kinnitatud, sest muidu paigaldub dbt-core 2.0 eelversioon, mis Postgresi ei toeta.
+    _PIP_ADDITIONAL_REQUIREMENTS: ${_PIP_ADDITIONAL_REQUIREMENTS:-dbt-core==1.10.23 dbt-postgres==1.10.0 kagglehub>=1.0.3 polars>=2.2.0}
     AIRFLOW_CONFIG: '/opt/airflow/config/airflow.cfg'
   volumes:
     - ${AIRFLOW_PROJ_DIR:-.}/dags:/opt/airflow/dags
@@ -40,6 +42,7 @@ x-airflow-common:
     - ${AIRFLOW_PROJ_DIR:-.}/config:/opt/airflow/config
     - ${AIRFLOW_PROJ_DIR:-.}/plugins:/opt/airflow/plugins
     - ${AIRFLOW_PROJ_DIR:-.}/dbt_project:/opt/airflow/dbt_project
+    - ${AIRFLOW_PROJ_DIR:-.}/src:/opt/airflow/src
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
     &airflow-common-depends-on
@@ -195,8 +198,9 @@ services:
       <<: *airflow-common-env
       _AIRFLOW_DB_MIGRATE: 'true'
       _AIRFLOW_WWW_USER_CREATE: 'true'
-      _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME:-airflow}
-      _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD:-airflow}
+      # Airflow UI sisselogimine: sama kasutaja ja parool mis Airflow metaandmebaasil (.env).
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_USER:?Lisa .env faili AIRFLOW_USER}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_PASSWORD:?Lisa .env faili AIRFLOW_PASSWORD}
       _PIP_ADDITIONAL_REQUIREMENTS: ''
     user: "0:0"
 

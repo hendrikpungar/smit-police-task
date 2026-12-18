@@ -1,0 +1,19 @@
+version: 2
+
+# Tabelid loob sql/create_tables.sql. Täidavad src/ingest.py (staging) ja src/clean.py (silver, quality_log).
+sources:
+  - name: staging
+    schema: staging
+    tables:
+      - name: street_raw
+      - name: outcomes_raw
+      - name: stop_search_raw
+      - name: etl_log
+      - name: quality_log
+
+  - name: silver
+    schema: silver
+    tables:
+      - name: street
+      - name: outcomes
+      - name: stop_search

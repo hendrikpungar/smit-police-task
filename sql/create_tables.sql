@@ -74,6 +74,17 @@ CREATE TABLE IF NOT EXISTS staging.etl_log (
     error_msg       TEXT
 );
 
+-- Andmekvaliteedi kontrollide tulemused andmekuu kaupa (impordiaruande jaoks).
+-- src/clean.py asendab tabeli sisu igal puhastusel koos hõbekihiga.
+CREATE TABLE IF NOT EXISTS staging.quality_log (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    checked_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    source      TEXT NOT NULL,
+    month       DATE,               -- andmekuu esimene päev; NULL, kui kuu puudub või on vigane
+    check_name  TEXT NOT NULL,
+    row_count   BIGINT NOT NULL     -- probleemiga ridade arv
+);
+
 -- Hõbekiht: src/clean.py kirjutab siia puhastatud read.
 -- Alles on ainult veerud, mida vajavad andmeletid.
 CREATE SCHEMA IF NOT EXISTS silver;

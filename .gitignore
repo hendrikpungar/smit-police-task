@@ -6,8 +6,15 @@ __pycache__/
 data/*
 !data/.gitkeep
 
-.claude
-dags/*
-dbt_project/*
+# kaustad
+config/
+logs/
+logs/*
 
-scripts/01_andmete_analüüs.ipynb
+# dbt loob need ise
+dbt_project/target/
+dbt_project/logs/
+dbt_project/.user.yml
+
+# claude
+.claude/settings.local.json

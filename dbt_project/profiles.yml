@@ -1,0 +1,13 @@
+london_police:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('POSTGRES_HOST', 'analytics-db') }}"
+      port: 5432
+      # Kasutaja, parool ja andmebaas tulevad .env failist, vaikeväärtust pole.
+      user: "{{ env_var('POSTGRES_USER') }}"
+      pass: "{{ env_var('POSTGRES_PASSWORD') }}"
+      dbname: "{{ env_var('POSTGRES_DB') }}"
+      schema: public
+      threads: 2

@@ -1,11 +1,12 @@
 """
 Londoni politsei CSV-failide import PostgreSQL-i staging skeemi.
 
-Failid laetakse alla Kaggle ja read
-kopeeritakse muutmata kujul. Tabelid loob sql/create_tables.sql.
+Failid laetakse alla Kaggle'ist ja read kopeeritakse muutmata kujul.
+Tabelid loob sql/create_tables.sql.
 
-Iga käivitus asendab tabeli sisu ühes transaktsioonis: korduv import ei tekita
-topeltridu ja vea korral jäävad varasemad andmed alles.
+Iga käivitus lisab ainult kuud, mis on failis olemas, kuid staging tabelis puuduvad.
+Korduv import ei tekita topeltridu. Allikas laetakse ühes transaktsioonis, nii et vea
+korral jäävad varasemad andmed alles.
 
 Kasutamine (projekti juurkaustas):
   uv run --env-file .env python src/ingest.py all
@@ -28,12 +29,13 @@ logger = logging.getLogger(__name__)
 
 DATASET = "sohier/london-police-records"
 
-# Iga allika kohta: CSV-fail, sihttabel ja vastavus "CSV veerg -> tabeli veerg".
+# Iga allika kohta: CSV-fail, sihttabel, kuu leidmise SQL-avaldis ja vastavus "CSV veerg -> tabeli veerg".
 # Veergude järjekord peab olema sama mis CSV-failis.
 SOURCES = {
     "street": {
         "file": "london-street.csv",
         "table": "staging.street_raw",
+        "month": "month",
         "columns": {
             "Crime ID": "crime_id",
             "Month": "month",
@@ -52,6 +54,7 @@ SOURCES = {
     "outcomes": {
         "file": "london-outcomes.csv",
         "table": "staging.outcomes_raw",
+        "month": "month",
         "columns": {
             "Crime ID": "crime_id",
             "Month": "month",
@@ -68,6 +71,8 @@ SOURCES = {
     "stop_search": {
         "file": "london-stop-and-search.csv",
         "table": "staging.stop_search_raw",
+        # Failis on kõik ajad UTC-s (+00:00).
+        "month": "to_char(searched_at AT TIME ZONE 'UTC', 'YYYY-MM')",
         "columns": {
             "Type": "search_type",
             "Date": "searched_at",
@@ -143,17 +148,41 @@ def check_header(path, expected):
         raise ValueError(f"Ootamatu CSV päis failis {path}. Oodatud: {expected}, leitud: {header}")
 
 
-def copy_csv(conn, path, table, columns):
-    """Asenda tabeli sisu CSV ridadega ja tagasta ridade arv. Ei kinnita transaktsiooni."""
+def load_new_months(conn, name, path):
+    """Lisa staging tabelisse kuud, mida seal veel pole. Tagasta lisatud ridade arv.
+
+    Ei kinnita transaktsiooni.
+    """
+    source = SOURCES[name]
+    table, month = source["table"], source["month"]
+    columns = ", ".join(source["columns"].values())
+
     with conn.cursor() as cur, open(path, "rb") as f:
-        cur.execute(f"TRUNCATE {table} RESTART IDENTITY;")
-        cur.copy_expert(
-            f"COPY {table} ({', '.join(columns)}) FROM STDIN WITH (FORMAT csv, HEADER true);", f
+        # Ajutisel tabelil on staging tabeliga samad tüübid. Vigane väärtus katkestab impordi juba siin.
+        cur.execute(
+            f"CREATE TEMP TABLE file_rows ON COMMIT DROP AS SELECT {columns} FROM {table} WITH NO DATA;"
         )
-        rows = cur.rowcount
-    if rows == 0:
-        raise ValueError(f"Failis {path} pole ühtegi andmerida.")
-    return rows
+        cur.copy_expert(f"COPY file_rows ({columns}) FROM STDIN WITH (FORMAT csv, HEADER true);", f)
+        if cur.rowcount == 0:
+            raise ValueError(f"Failis {path} pole ühtegi andmerida.")
+
+        cur.execute(
+            f"""SELECT {month} FROM file_rows
+                EXCEPT
+                SELECT {month} FROM {table}
+                ORDER BY 1;"""
+        )
+        new_months = [row[0] for row in cur.fetchall()]
+        if not new_months:
+            logger.info("%s: uusi kuid pole", name)
+            return 0
+
+        logger.info("%s: uued kuud %s", name, ", ".join(new_months))
+        cur.execute(
+            f"INSERT INTO {table} ({columns}) SELECT {columns} FROM file_rows WHERE {month} = ANY(%s);",
+            (new_months,),
+        )
+        return cur.rowcount
 
 
 def load_source(conn, name):
@@ -166,8 +195,8 @@ def load_source(conn, name):
         path = kagglehub.dataset_download(DATASET, path=source["file"])
         check_header(path, list(source["columns"]))
 
-        logger.info("%s: kopeerin read tabelisse %s", name, source["table"])
-        rows = copy_csv(conn, path, source["table"], source["columns"].values())
+        logger.info("%s: otsin uusi kuid tabeli %s jaoks", name, source["table"])
+        rows = load_new_months(conn, name, path)
         # Andmed ja logi olek "success" kinnitatakse koos.
         log_finish(conn, log_id, "success", rows_loaded=rows)
         logger.info("%s: laaditud %d rida", name, rows)
